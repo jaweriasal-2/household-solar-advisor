@@ -221,3 +221,12 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Project-specific exclusions
+.venv/
+__pycache__/
+.pytest_cache/
+data/raw/
+data/processed/
+*.zip
+.env

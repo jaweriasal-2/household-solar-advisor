@@ -1,0 +1,73 @@
+
+from config import INSTALLATION_COSTS
+
+
+def calculate_finances(
+    consumption,
+    grid_imports,
+    electricity_rate,
+    system_size
+):
+    # Validate inputs
+    if consumption < 0 or grid_imports < 0:
+        raise ValueError("Energy values cannot be negative.")
+
+    if grid_imports > consumption:
+        raise ValueError("Grid imports cannot exceed consumption.")
+
+    if electricity_rate <= 0:
+        raise ValueError("Electricity rate must be positive.")
+
+    if system_size not in INSTALLATION_COSTS:
+        raise ValueError("Unsupported solar system size.")
+
+    # Monthly electricity costs
+    cost_without_solar = consumption * electricity_rate
+    cost_with_solar = grid_imports * electricity_rate
+
+    # Estimated savings
+    monthly_savings = cost_without_solar - cost_with_solar
+    annual_savings = monthly_savings * 12
+
+    # Installation cost
+    installation_cost = INSTALLATION_COSTS[system_size]
+
+    # Simple payback period in years
+    if annual_savings > 0:
+        payback_period = installation_cost / annual_savings
+    else:
+        payback_period = None
+
+    # Percentage reduction in electricity cost
+    if cost_without_solar > 0:
+        savings_percentage = (
+            monthly_savings / cost_without_solar
+        ) * 100
+    else:
+        savings_percentage = 0
+
+    return {
+        "cost_without_solar": round(cost_without_solar, 2),
+        "cost_with_solar": round(cost_with_solar, 2),
+        "monthly_savings": round(monthly_savings, 2),
+        "annual_savings": round(annual_savings, 2),
+        "installation_cost": installation_cost,
+        "payback_period": (
+            round(payback_period, 2)
+            if payback_period is not None
+            else None
+        ),
+        "savings_percentage": round(savings_percentage, 2)
+    }
+
+
+if __name__ == "__main__":
+    results = calculate_finances(
+        consumption=500,
+        grid_imports=150,
+        electricity_rate=40,
+        system_size=5
+    )
+
+    for key, value in results.items():
+        print(key, ":", value)
