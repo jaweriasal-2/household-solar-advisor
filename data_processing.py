@@ -1,4 +1,5 @@
 
+import re
 import zipfile
 import pandas as pd
 import numpy as np
@@ -45,12 +46,14 @@ def process_weather(city, archive):
         & (df["Solar Radiation"] >= 0)
     ]
 
+    # Retain hourly aligned timestamps
     df = df[
         df["datetime"] == df["datetime"].dt.floor("h")
     ]
 
-    # Exclude ambiguous duplicate timestamps
+    # Remove duplicate and conflicting timestamps
     df = df.drop_duplicates()
+
     df = df.drop_duplicates(
         subset="datetime",
         keep=False
@@ -73,18 +76,26 @@ def process_household(archive, filename):
             file,
             usecols=lambda col: col.strip() in [
                 "datetime",
-                "Usage (kW)"
+                "Usage (kW)",
+                "Usage_kW"
             ]
         )
 
     df.columns = df.columns.str.strip()
 
+    # Standardize electricity consumption column name
+    df = df.rename(
+        columns={"Usage_kW": "Usage (kW)"}
+    )
+
+    # Convert timestamps
     df["datetime"] = pd.to_datetime(
         df["datetime"],
         format="mixed",
         errors="coerce"
     )
 
+    # Convert electricity readings into numeric values
     df["Usage (kW)"] = pd.to_numeric(
         df["Usage (kW)"],
         errors="coerce"
@@ -107,8 +118,10 @@ def process_household(archive, filename):
         df["datetime"] == df["datetime"].dt.floor("min")
     ]
 
-    # Remove duplicate readings and conflicting timestamps
+    # Remove duplicate readings
     df = df.drop_duplicates()
+
+    # Remove conflicting timestamps
     df = df.drop_duplicates(
         subset="datetime",
         keep=False
@@ -118,10 +131,10 @@ def process_household(archive, filename):
 
     cleaned_rows = len(df)
 
-    # Estimate energy consumed during each minute
+    # Convert minute-level power into energy
     df["energy_kwh"] = df["Usage (kW)"] / 60
 
-    # Convert minute readings into hourly consumption
+    # Aggregate minute readings into hourly consumption
     hourly = (
         df.set_index("datetime")
         .resample("h")
@@ -131,7 +144,7 @@ def process_household(archive, filename):
         )
     )
 
-    # Keep only complete hours
+    # Keep complete hours only
     hourly = hourly[
         hourly["reading_count"] == MIN_READINGS_PER_HOUR
     ]
@@ -176,7 +189,7 @@ def preprocess_all_data():
                     ]
                 ]
 
-                # Handle duplicate household filenames
+                # Handle duplicate household files
                 unique_files = {}
 
                 for item in city_files:
@@ -185,7 +198,19 @@ def preprocess_all_data():
                         item.filename
                     ).name.lower()
 
+                    # Extract and standardize household ID
+                    match = re.search(r"house(\d+)", name)
+
+                    if match:
+                        house_number = int(match.group(1))
+                        name = (
+                            f"{city.lower()}_"
+                            f"house{house_number}.csv"
+                        )
+
+                    # Check duplicate files
                     if name in unique_files:
+
                         previous = unique_files[name]
 
                         if (
@@ -204,6 +229,7 @@ def preprocess_all_data():
                     len(unique_files)
                 )
 
+                # Process each unique household
                 for name, item in unique_files.items():
 
                     hourly, original, cleaned = (
@@ -213,7 +239,7 @@ def preprocess_all_data():
                         )
                     )
 
-                    # Match household and weather records
+                    # Merge household and weather data
                     merged = pd.merge(
                         hourly,
                         weather,
@@ -223,12 +249,14 @@ def preprocess_all_data():
                     )
 
                     merged["city"] = city
+
                     merged["household"] = name.replace(
                         ".csv", ""
                     )
 
                     city_data.append(merged)
 
+                    # Record preprocessing statistics
                     summary.append({
                         "city": city,
                         "household": name,
@@ -245,6 +273,7 @@ def preprocess_all_data():
                         "| Matched hours:", len(merged)
                     )
 
+                # Save processed city data
                 if city_data:
 
                     combined = pd.concat(
@@ -264,6 +293,7 @@ def preprocess_all_data():
 
                     print("Saved:", output_file.name)
 
+    # Save preprocessing summary
     summary_df = pd.DataFrame(summary)
 
     summary_df.to_csv(
