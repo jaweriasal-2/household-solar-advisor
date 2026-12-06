@@ -45,23 +45,42 @@ def create_consumption_profile(city, usage_pattern):
     )
 
     # Select households with at least 90% coverage
-    household_counts = (
-        df.groupby("household")["datetime"]
-        .nunique()
+    # in every month of the reference period
+
+    expected_dates = pd.date_range(
+        start=start,
+        end=end,
+        freq="h",
+        inclusive="left"
     )
 
-    valid_households = household_counts[
-        household_counts >= expected_hours * 0.90
-    ].index
+    expected_monthly = (
+        pd.Series(1, index=expected_dates)
+        .groupby(expected_dates.to_period("M"))
+        .sum()
+    )
 
-    df = df[
-        df["household"].isin(valid_households)
+    df["month"] = df["datetime"].dt.to_period("M")
+
+    monthly_counts = (
+        df.groupby(["household", "month"])["datetime"]
+        .nunique()
+        .unstack(fill_value=0)
+    )
+
+    monthly_counts = monthly_counts.reindex(
+        columns=expected_monthly.index,
+        fill_value=0
+    )
+
+    monthly_coverage = monthly_counts.div(
+        expected_monthly,
+        axis=1
+    )
+
+    valid_households = monthly_coverage.index[
+        (monthly_coverage >= 0.90).all(axis=1)
     ]
-
-    if df.empty:
-        raise ValueError(
-            f"Insufficient household data for {city}"
-        )
 
     # Calculate average consumption by household and hour
     household_profiles = (
