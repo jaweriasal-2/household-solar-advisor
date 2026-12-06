@@ -1,142 +1,248 @@
-"""Chart functions for the Household Solar Advisor dashboard.
-
-Every function takes plain data (dictionaries or DataFrames shaped like the
-output of historical_simulation.py) and returns a Plotly figure. app.py only
-has to call st.plotly_chart(figure) on the result.
-"""
-
+import pandas as pd
+import plotly.express as px
 import plotly.graph_objects as go
 
-# Colour palette used across all charts
-SOLAR = "#F59E0B"    # solar generation and direct solar use
-GRID = "#475569"     # grid electricity and household consumption
-TEAL = "#0F766E"     # savings and the "with solar" bill
-MUTED = "#94A3B8"    # system sizes that are not selected
+
+GREEN = "#25845C"
+GOLD = "#D5A132"
+BLUE = "#5276B8"
+GREY = "#94A3B8"
 
 
-def _style(fig, title, height=360):
-    """Apply the shared layout to every chart."""
+def style_chart(fig):
     fig.update_layout(
-        title=dict(text=title, x=0),
-        height=height,
-        margin=dict(l=10, r=10, t=60, b=10),
-        legend=dict(orientation="h", y=-0.2, x=0),
-        plot_bgcolor="rgba(0,0,0,0)",
-        paper_bgcolor="rgba(0,0,0,0)",
+        template="plotly_white",
+        font=dict(
+            family="Arial",
+            size=13
+        ),
+        margin=dict(
+            l=20,
+            r=20,
+            t=60,
+            b=20
+        ),
+        legend=dict(
+            orientation="h",
+            y=-0.2
+        ),
+        hovermode="closest"
     )
-    fig.update_xaxes(showgrid=False)
-    fig.update_yaxes(gridcolor="rgba(148,163,184,0.25)", zeroline=False)
+
     return fig
 
 
-def cost_comparison_chart(finances):
-    """Monthly electricity bill without solar versus with solar."""
-    labels = ["Without solar", "With solar"]
-    values = [finances["cost_without_solar"], finances["cost_with_solar"]]
-
-    fig = go.Figure(
-        go.Bar(
-            x=labels,
-            y=values,
-            marker_color=[GRID, TEAL],
-            text=[f"Rs. {value:,.0f}" for value in values],
-            textposition="outside",
-            cliponaxis=False,
-        )
-    )
-    fig.update_yaxes(
-        title_text="Monthly electricity cost (Rs.)",
-        rangemode="tozero",
-    )
-    return _style(fig, "Monthly electricity cost before and after solar")
-
-
-def hourly_chart(hourly):
-    """Typical day: household consumption versus solar generation.
-
-    `hourly` needs the columns: hour, consumption_kwh, solar_generation.
-    """
-    hours = hourly["hour"].tolist()
+def monthly_energy_chart(monthly_data):
 
     fig = go.Figure()
+
     fig.add_trace(
         go.Scatter(
-            x=hours,
-            y=hourly["solar_generation"].tolist(),
+            x=monthly_data["month"],
+            y=monthly_data["consumption_kwh"],
+            name="Household demand",
+            mode="lines+markers",
+            line=dict(color=BLUE, width=3)
+        )
+    )
+
+    fig.add_trace(
+        go.Scatter(
+            x=monthly_data["month"],
+            y=monthly_data["solar_generation"],
             name="Solar generation",
-            mode="lines",
-            line=dict(color=SOLAR, width=3),
-            fill="tozeroy",
-            fillcolor="rgba(245, 158, 11, 0.18)",
+            mode="lines+markers",
+            line=dict(color=GREEN, width=3)
         )
     )
+
     fig.add_trace(
         go.Scatter(
-            x=hours,
-            y=hourly["consumption_kwh"].tolist(),
-            name="Household consumption",
-            mode="lines",
-            line=dict(color=GRID, width=3),
+            x=monthly_data["month"],
+            y=monthly_data["direct_solar_use"],
+            name="Direct solar use",
+            mode="lines+markers",
+            line=dict(color=GOLD, width=2)
         )
     )
-    fig.update_xaxes(title_text="Hour of day", dtick=2)
-    fig.update_yaxes(
-        title_text="Average energy per hour (kWh)",
-        rangemode="tozero",
+
+    fig.update_layout(
+        title="Monthly Energy Comparison",
+        xaxis_title="Month",
+        yaxis_title="Energy (kWh)"
     )
-    return _style(fig, "Typical day: consumption versus solar generation")
+
+    return style_chart(fig)
 
 
-def energy_split_chart(energy):
-    """Share of consumption met directly by solar versus bought from the grid.
+def hourly_energy_chart(hourly_data):
 
-    `energy` needs the keys: direct_solar_use, grid_imports.
-    """
+    fig = go.Figure()
+
+    fig.add_trace(
+        go.Scatter(
+            x=hourly_data["hour"],
+            y=hourly_data["consumption_kwh"],
+            name="Household demand",
+            mode="lines+markers",
+            line=dict(color=BLUE, width=3)
+        )
+    )
+
+    fig.add_trace(
+        go.Scatter(
+            x=hourly_data["hour"],
+            y=hourly_data["solar_generation"],
+            name="Solar generation",
+            mode="lines+markers",
+            line=dict(color=GREEN, width=3)
+        )
+    )
+
+    fig.update_layout(
+        title="Typical Hourly Energy Pattern",
+        xaxis_title="Hour of the day",
+        yaxis_title="Average hourly energy (kWh)"
+    )
+
+    fig.update_xaxes(
+        tickmode="linear",
+        dtick=2
+    )
+
+    return style_chart(fig)
+
+
+def electricity_source_chart(energy):
+
     fig = go.Figure(
-        go.Pie(
-            labels=["Direct solar use", "Electricity from the grid"],
-            values=[energy["direct_solar_use"], energy["grid_imports"]],
-            hole=0.55,
-            marker=dict(colors=[SOLAR, GRID]),
-            textinfo="label+percent",
-            sort=False,
-        )
+        data=[
+            go.Pie(
+                labels=[
+                    "Direct solar consumption",
+                    "Grid electricity"
+                ],
+                values=[
+                    energy["direct_solar_use"],
+                    energy["grid_imports"]
+                ],
+                hole=0.55,
+                marker=dict(
+                    colors=[GREEN, BLUE]
+                )
+            )
+        ]
     )
-    _style(fig, "Where your electricity comes from")
-    fig.update_layout(showlegend=False)
-    return fig
+
+    fig.update_layout(
+        title="Sources of Household Electricity"
+    )
+
+    return style_chart(fig)
 
 
-def system_comparison_chart(comparison, selected_size):
-    """Annual savings for the 3, 5 and 10 kW systems.
-
-    `comparison` needs the columns: system_size_kw, annual_savings,
-    payback_period. The selected size is highlighted.
-    """
-    sizes = comparison["system_size_kw"].tolist()
-    savings = comparison["annual_savings"].tolist()
-    paybacks = comparison["payback_period"].tolist()
-
-    labels = [f"{size} kW" for size in sizes]
-    colors = [TEAL if size == selected_size else MUTED for size in sizes]
-
-    texts = []
-    for saving, payback in zip(savings, paybacks):
-        # payback is None or NaN when the system never pays itself back
-        if payback is not None and payback == payback:
-            texts.append(f"Rs. {saving:,.0f}<br>{payback:.2f} yr payback")
-        else:
-            texts.append(f"Rs. {saving:,.0f}")
+def electricity_cost_chart(finances):
 
     fig = go.Figure(
-        go.Bar(
-            x=labels,
-            y=savings,
-            marker_color=colors,
-            text=texts,
-            textposition="outside",
-            cliponaxis=False,
-        )
+        data=[
+            go.Bar(
+                x=[
+                    "Without solar",
+                    "With solar"
+                ],
+                y=[
+                    finances["cost_without_solar"],
+                    finances["cost_with_solar"]
+                ],
+                marker_color=[GREY, GREEN],
+                text=[
+                    round(
+                        finances["cost_without_solar"], 2
+                    ),
+                    round(
+                        finances["cost_with_solar"], 2
+                    )
+                ],
+                textposition="auto"
+            )
+        ]
     )
-    fig.update_yaxes(title_text="Annual savings (Rs.)", rangemode="tozero")
-    return _style(fig, "Annual savings by system size")
+
+    fig.update_layout(
+        title="Monthly Electricity Cost",
+        yaxis_title="Cost (PKR)"
+    )
+
+    return style_chart(fig)
+
+
+def system_savings_chart(comparison):
+
+    data = comparison.copy()
+
+    data["System"] = (
+        data["system_size_kw"].astype(str)
+        + " kW"
+    )
+
+    fig = px.bar(
+        data,
+        x="System",
+        y="monthly_savings",
+        color_discrete_sequence=[GREEN],
+        text_auto=".2f",
+        title="Monthly Savings by System Capacity",
+        labels={
+            "monthly_savings": "Monthly savings (PKR)"
+        }
+    )
+
+    return style_chart(fig)
+
+
+def system_payback_chart(comparison):
+
+    data = comparison.copy()
+
+    data["payback_period"] = pd.to_numeric(
+        data["payback_period"],
+        errors="coerce"
+    )
+
+    data = data.dropna(
+        subset=["payback_period"]
+    )
+
+    data["System"] = (
+        data["system_size_kw"].astype(str)
+        + " kW"
+    )
+
+    if data.empty:
+
+        fig = go.Figure()
+
+        fig.add_annotation(
+            text="No estimated payback available",
+            showarrow=False
+        )
+
+        fig.update_layout(
+            title="Estimated Payback Period"
+        )
+
+        return style_chart(fig)
+
+    fig = px.bar(
+        data,
+        x="System",
+        y="payback_period",
+        color_discrete_sequence=[GOLD],
+        text_auto=".2f",
+        title="Estimated Payback Period",
+        labels={
+            "payback_period": "Payback (years)"
+        }
+    )
+
+    return style_chart(fig)
