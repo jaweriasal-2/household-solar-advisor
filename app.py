@@ -485,6 +485,15 @@ with st.sidebar:
 
     st.header("About your home")
 
+    price_method = st.radio(
+        "How do you want to tell us what you pay for electricity?",
+        ["My price per unit", "My total monthly bill"],
+        help=(
+            "Choose 'My total monthly bill' if you don't know your "
+            "price per unit; we work it out as bill ÷ units."
+        )
+    )
+
     with st.form("solar_inputs"):
 
         city = st.selectbox(
@@ -538,31 +547,36 @@ with st.sidebar:
             )
         )
 
-        electricity_rate = st.number_input(
-            "Price you pay per unit (Rs)",
-            min_value=1,
-            max_value=10000,
-            value=int(DEFAULT_ELECTRICITY_RATE),
-            step=1,
-            help=(
-                "Not sure? Leave Rs 40, or enter your bill "
-                "amount below and we will work it out."
-            )
-        )
+        if price_method == "My price per unit":
 
-        bill_amount = st.number_input(
-            "Or: your total monthly bill (Rs, optional)",
-            min_value=0,
-            max_value=100000000,
-            value=0,
-            step=500,
-            help=(
-                "If you enter your bill, the price per unit is "
-                "worked out as bill ÷ units, and replaces the "
-                "price above. Bills include taxes and fixed "
-                "charges, so this can slightly overstate savings."
+            electricity_rate = st.number_input(
+                "Price you pay per unit (Rs)",
+                min_value=1,
+                max_value=10000,
+                value=int(DEFAULT_ELECTRICITY_RATE),
+                step=1,
+                help=(
+                    "Not sure? Leave Rs 40, or choose 'My total "
+                    "monthly bill' above."
+                )
             )
-        )
+            bill_amount = 0
+
+        else:
+
+            bill_amount = st.number_input(
+                "Your total monthly electricity bill (Rs)",
+                min_value=0,
+                max_value=100000000,
+                value=0,
+                step=500,
+                help=(
+                    "The amount on your bill for the same month as "
+                    "the units above. Bills include taxes and fixed "
+                    "charges, so this can slightly overstate savings."
+                )
+            )
+            electricity_rate = None
 
         export_rate = st.number_input(
             "Net metering: price paid for extra solar (Rs per unit)",
@@ -605,10 +619,18 @@ if submitted:
         "solar_results", None
     )
 
-    # Work out the price per unit from the bill, if given
-    rate_from_bill = bill_amount > 0
+    # Work out the price per unit from the bill, if chosen
+    rate_from_bill = price_method == "My total monthly bill"
 
     if rate_from_bill:
+
+        if bill_amount <= 0:
+            st.warning(
+                "Please enter your total monthly bill in the form, "
+                "or choose 'My price per unit'."
+            )
+            st.stop()
+
         electricity_rate = bill_amount / monthly_consumption
 
     missing = check_data_files(city)
