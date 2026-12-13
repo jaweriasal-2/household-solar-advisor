@@ -200,6 +200,49 @@ def system_savings_chart(comparison):
     return style_chart(fig)
 
 
+def survey_bar_chart(counts, title, sort=True):
+    """
+    Horizontal bar chart of survey answers, labelled with
+    the share of respondents.
+    """
+
+    data = counts.copy()
+
+    if sort:
+        data = data.sort_values("count")
+    else:
+        # Keep the given order from top to bottom
+        data = data.iloc[::-1]
+
+    data["label"] = (
+        data["count"].astype(str)
+        + " ("
+        + (data["share"] * 100).round(0).astype(int).astype(str)
+        + "%)"
+    )
+
+    fig = go.Figure(
+        data=[
+            go.Bar(
+                x=data["count"],
+                y=data["answer"],
+                orientation="h",
+                marker_color=GREEN,
+                text=data["label"],
+                textposition="auto"
+            )
+        ]
+    )
+
+    fig.update_layout(
+        title=title,
+        xaxis_title="Respondents",
+        height=max(260, 55 * len(data) + 110)
+    )
+
+    return style_chart(fig)
+
+
 def system_payback_chart(comparison):
 
     data = comparison.copy()

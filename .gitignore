@@ -223,10 +223,8 @@ __marimo__/
 .streamlit/secrets.toml
 
 # Project-specific exclusions
-.venv/
-__pycache__/
-.pytest_cache/
+# Raw archives are large and can be downloaded from LUMS.
+# Processed data and the anonymised survey ARE committed so
+# the app runs straight after cloning.
 data/raw/
-data/processed/
 *.zip
-.env

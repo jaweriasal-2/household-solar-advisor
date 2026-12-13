@@ -1,56 +1,58 @@
 
-import zipfile
-import pandas as pd
-import numpy as np
+from functools import lru_cache
 from math import isfinite
+
+import pandas as pd
 
 from config import (
     CITIES,
-    WEATHER_ZIP,
+    PROCESSED_DIR,
     SOLAR_SYSTEM_SIZES,
-    PERFORMANCE_FACTOR,
-    REFERENCE_IRRADIANCE
+    REFERENCE_START,
+    REFERENCE_END
 )
 
-from consumption_profiles import create_consumption_profile
-from data_processing import process_weather
+from consumption_profiles import (
+    create_consumption_profile,
+    create_seasonal_shares
+)
+from simulation import (
+    calculate_solar_generation,
+    calculate_energy_balance
+)
 from financial_calculations import calculate_finances
 
 
-def simulate_household(
-    city,
-    monthly_consumption,
-    usage_pattern,
-    electricity_rate,
-    system_size
-):
+def weather_file(city):
+    return PROCESSED_DIR / f"{city.lower()}_weather.csv"
 
-    # Validate user inputs
+
+@lru_cache(maxsize=None)
+def _read_weather(city):
+
+    df = pd.read_csv(weather_file(city))
+
+    df["datetime"] = pd.to_datetime(
+        df["datetime"],
+        format="mixed"
+    )
+
+    return df
+
+
+def load_weather(city):
+    """
+    Cleaned hourly solar radiation for the common
+    12-month reference period.
+    """
+
     if city not in CITIES:
         raise ValueError("Unsupported city.")
 
-    if not isfinite(monthly_consumption) or monthly_consumption <= 0:
-        raise ValueError("Monthly consumption must be positive.")
+    df = _read_weather(city)
 
-    if not isfinite(electricity_rate) or electricity_rate <= 0:
-        raise ValueError("Electricity rate must be positive.")
-
-    if system_size not in SOLAR_SYSTEM_SIZES:
-        raise ValueError("Unsupported solar system size.")
-
-    # Create household consumption profile
-    profile = create_consumption_profile(
-        city,
-        usage_pattern
-    )
-
-    # Load historical weather data
-    with zipfile.ZipFile(WEATHER_ZIP) as archive:
-        df = process_weather(city, archive)
-
-    # Select a common 12-month simulation period
-    start = pd.Timestamp("2023-11-01")
-    end = pd.Timestamp("2024-11-01")
+    start = pd.Timestamp(REFERENCE_START)
+    end = pd.Timestamp(REFERENCE_END)
 
     df = df[
         (df["datetime"] >= start)
@@ -72,6 +74,44 @@ def simulate_household(
             f"Incomplete weather data for {city}"
         )
 
+    return df.reset_index(drop=True)
+
+
+def simulate_household(
+    city,
+    monthly_consumption,
+    usage_pattern,
+    electricity_rate,
+    system_size,
+    export_rate=0.0,
+    seasonal=True
+):
+
+    # Validate user inputs
+    if city not in CITIES:
+        raise ValueError("Unsupported city.")
+
+    if not isfinite(monthly_consumption) or monthly_consumption <= 0:
+        raise ValueError("Monthly consumption must be positive.")
+
+    if not isfinite(electricity_rate) or electricity_rate <= 0:
+        raise ValueError("Electricity rate must be positive.")
+
+    if not isfinite(export_rate) or export_rate < 0:
+        raise ValueError("Export rate cannot be negative.")
+
+    if system_size not in SOLAR_SYSTEM_SIZES:
+        raise ValueError("Unsupported solar system size.")
+
+    # Create household consumption profile
+    profile = create_consumption_profile(
+        city,
+        usage_pattern
+    )
+
+    # Load historical weather data
+    df = load_weather(city)
+
     # Extract month and hour information
     df["hour"] = df["datetime"].dt.hour
 
@@ -83,39 +123,41 @@ def simulate_household(
         df["datetime"].dt.days_in_month
     )
 
+    # Energy used in each month. The user's figure is the
+    # average month, so the annual total stays the same.
+    if seasonal:
+        shares = create_seasonal_shares(city)
+        month_energy = (
+            df["month"].map(shares)
+            * monthly_consumption
+            * 12
+        )
+    else:
+        month_energy = monthly_consumption
+
     # Distribute monthly consumption across days
     # and then across individual hours
     df["consumption_kwh"] = (
-        monthly_consumption
+        month_energy
         / df["days_in_month"]
         * df["hour"].map(profile)
     )
 
     # Estimate hourly solar generation
-    df["solar_generation"] = (
+    df["solar_generation"] = calculate_solar_generation(
+        df["solar_radiation"].to_numpy(),
         system_size
-        * df["solar_radiation"]
-        / REFERENCE_IRRADIANCE
-        * PERFORMANCE_FACTOR
     )
 
     # Calculate hourly energy balance
-    df["direct_solar_use"] = np.minimum(
-        df["consumption_kwh"],
-        df["solar_generation"]
+    balance = calculate_energy_balance(
+        df["consumption_kwh"].to_numpy(),
+        df["solar_generation"].to_numpy()
     )
 
-    df["grid_imports"] = np.maximum(
-        0,
-        df["consumption_kwh"]
-        - df["solar_generation"]
-    )
-
-    df["excess_solar"] = np.maximum(
-        0,
-        df["solar_generation"]
-        - df["consumption_kwh"]
-    )
+    df["direct_solar_use"] = balance["direct_solar_use"]
+    df["grid_imports"] = balance["grid_imports"]
+    df["excess_solar"] = balance["excess_solar"]
 
     # Aggregate monthly energy results
     energy_columns = [
@@ -140,9 +182,15 @@ def simulate_household(
         * electricity_rate
     )
 
+    monthly["export_income"] = (
+        monthly["excess_solar"]
+        * export_rate
+    )
+
     monthly["cost_with_solar"] = (
         monthly["grid_imports"]
         * electricity_rate
+        - monthly["export_income"]
     )
 
     monthly["monthly_savings"] = (
@@ -163,7 +211,11 @@ def simulate_household(
             average_monthly["grid_imports"]
         ),
         electricity_rate=electricity_rate,
-        system_size=system_size
+        system_size=system_size,
+        excess_solar=float(
+            average_monthly["excess_solar"]
+        ),
+        export_rate=export_rate
     )
 
     # Prepare typical hourly chart data
@@ -189,7 +241,9 @@ def compare_system_sizes(
     city,
     monthly_consumption,
     usage_pattern,
-    electricity_rate
+    electricity_rate,
+    export_rate=0.0,
+    seasonal=True
 ):
 
     comparisons = []
@@ -201,7 +255,9 @@ def compare_system_sizes(
             monthly_consumption,
             usage_pattern,
             electricity_rate,
-            size
+            size,
+            export_rate=export_rate,
+            seasonal=seasonal
         )
 
         comparisons.append({
@@ -212,6 +268,10 @@ def compare_system_sizes(
             ),
             "monthly_grid_imports_kwh": round(
                 result["monthly_energy"]["grid_imports"],
+                2
+            ),
+            "monthly_excess_kwh": round(
+                result["monthly_energy"]["excess_solar"],
                 2
             ),
             "monthly_savings": result["finances"][
@@ -236,7 +296,7 @@ if __name__ == "__main__":
     results = simulate_household(
         city="Islamabad",
         monthly_consumption=500,
-        usage_pattern="Balanced",
+        usage_pattern="Typical",
         electricity_rate=40,
         system_size=5
     )
@@ -256,7 +316,7 @@ if __name__ == "__main__":
     comparison = compare_system_sizes(
         "Islamabad",
         500,
-        "Balanced",
+        "Typical",
         40
     )
 

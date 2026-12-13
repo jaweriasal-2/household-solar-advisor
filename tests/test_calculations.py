@@ -1,4 +1,5 @@
 
+import numpy as np
 import pytest
 
 from simulation import (
@@ -89,3 +90,35 @@ def test_invalid_grid_imports():
 def test_invalid_electricity_rate():
     with pytest.raises(ValueError):
         calculate_finances(500, 150, 0, 5)
+
+
+def test_array_generation():
+    result = calculate_solar_generation(
+        np.array([0, 500, 1000]), 10
+    )
+    assert result == pytest.approx([0, 4, 8])
+
+
+def test_array_energy_balance():
+    result = calculate_energy_balance(
+        np.array([2, 5]), np.array([3, 1])
+    )
+    assert result["grid_imports"] == pytest.approx([0, 4])
+    assert result["excess_solar"] == pytest.approx([1, 0])
+
+
+def test_export_income():
+    result = calculate_finances(
+        500, 150, 40, 5, excess_solar=100, export_rate=10
+    )
+
+    assert result["export_income"] == 1000
+    assert result["cost_with_solar"] == 5000
+    assert result["monthly_savings"] == 15000
+
+
+def test_negative_export_rate():
+    with pytest.raises(ValueError):
+        calculate_finances(
+            500, 150, 40, 5, excess_solar=100, export_rate=-5
+        )

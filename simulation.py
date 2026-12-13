@@ -1,5 +1,5 @@
 
-from math import isfinite
+import numpy as np
 
 from config import (
     PERFORMANCE_FACTOR,
@@ -8,11 +8,28 @@ from config import (
 )
 
 
+def _as_scalar_if_possible(values):
+
+    # Return plain numbers for single values and
+    # arrays for many values
+    if np.ndim(values) == 0:
+        return float(values)
+
+    return values
+
+
 def calculate_solar_generation(
     solar_radiation,
     system_size
 ):
-    if not isfinite(solar_radiation) or solar_radiation < 0:
+    """
+    Hourly solar generation (kWh) for one value or an
+    array of hourly solar radiation readings (W/m²).
+    """
+
+    radiation = np.asarray(solar_radiation, dtype=float)
+
+    if not np.all(np.isfinite(radiation)) or np.any(radiation < 0):
         raise ValueError("Invalid solar radiation.")
 
     if system_size not in SOLAR_SYSTEM_SIZES:
@@ -20,37 +37,44 @@ def calculate_solar_generation(
 
     generation = (
         system_size
-        * (solar_radiation / REFERENCE_IRRADIANCE)
+        * (radiation / REFERENCE_IRRADIANCE)
         * PERFORMANCE_FACTOR
     )
 
-    return generation
+    return _as_scalar_if_possible(generation)
 
 
 def calculate_energy_balance(
     consumption,
     generation
 ):
+    """
+    Hourly energy balance for single values or arrays.
+    """
+
+    consumption = np.asarray(consumption, dtype=float)
+    generation = np.asarray(generation, dtype=float)
+
     if (
-        not isfinite(consumption)
-        or not isfinite(generation)
-        or consumption < 0
-        or generation < 0
+        not np.all(np.isfinite(consumption))
+        or not np.all(np.isfinite(generation))
+        or np.any(consumption < 0)
+        or np.any(generation < 0)
     ):
         raise ValueError("Invalid energy values.")
 
-    direct_solar_use = min(consumption, generation)
+    direct_solar_use = np.minimum(consumption, generation)
 
-    grid_imports = max(0, consumption - generation)
+    grid_imports = np.maximum(0, consumption - generation)
 
-    excess_solar = max(0, generation - consumption)
+    excess_solar = np.maximum(0, generation - consumption)
 
     return {
-        "consumption": consumption,
-        "solar_generation": generation,
-        "direct_solar_use": direct_solar_use,
-        "grid_imports": grid_imports,
-        "excess_solar": excess_solar
+        "consumption": _as_scalar_if_possible(consumption),
+        "solar_generation": _as_scalar_if_possible(generation),
+        "direct_solar_use": _as_scalar_if_possible(direct_solar_use),
+        "grid_imports": _as_scalar_if_possible(grid_imports),
+        "excess_solar": _as_scalar_if_possible(excess_solar)
     }
 
 

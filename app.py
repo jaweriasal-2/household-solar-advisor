@@ -5,19 +5,33 @@ import streamlit as st
 
 from config import (
     CITIES,
+    PROVIDERS,
     SOLAR_SYSTEM_SIZES,
+    USAGE_PATTERNS,
     DEFAULT_ELECTRICITY_RATE,
+    DEFAULT_EXPORT_RATE,
     INSTALLATION_COSTS,
     PROCESSED_DIR,
-    WEATHER_ZIP
+    REFERENCE_START,
+    REFERENCE_END
 )
+
+from consumption_profiles import pattern_targets
 
 from historical_simulation import (
     simulate_household,
     compare_system_sizes
 )
 
+from survey_analysis import (
+    load_survey,
+    count_answers,
+    count_multi_select,
+    key_indicators
+)
+
 from visualizations import (
+    survey_bar_chart,
     monthly_energy_chart,
     hourly_energy_chart,
     electricity_source_chart,
@@ -105,7 +119,8 @@ def check_data_files(city):
     required_files = [
         PROCESSED_DIR
         / f"{city.lower()}_processed.csv",
-        WEATHER_ZIP
+        PROCESSED_DIR
+        / f"{city.lower()}_weather.csv"
     ]
 
     missing = [
@@ -142,6 +157,127 @@ def get_recommendation(comparison):
     return valid.loc[index]
 
 
+def render_survey():
+
+    try:
+        survey = load_survey()
+    except FileNotFoundError:
+        st.warning("Survey data file could not be found.")
+        return
+
+    kpi = key_indicators(survey)
+
+    st.subheader("What households told us")
+
+    st.caption(
+        f"Google Forms survey, December 2026: "
+        f"{kpi['responses']} valid responses (consent given, "
+        "exact duplicates removed). Multi-select questions are "
+        "shown as a share of respondents, so they can total "
+        "more than 100%."
+    )
+
+    k1, k2, k3, k4 = st.columns(4)
+
+    k1.metric(
+        "Highly concerned about bills",
+        f"{kpi['high_concern']:.0%}",
+        help="Rated their concern 4 or 5 out of 5."
+    )
+
+    k2.metric(
+        "Already have solar",
+        f"{kpi['has_solar']:.0%}"
+    )
+
+    k3.metric(
+        "Willing to shift use to daytime",
+        f"{kpi['willing_to_shift']:.0%}"
+    )
+
+    k4.metric(
+        "Average usefulness of this tool",
+        f"{kpi['average_usefulness']:.1f} / 5"
+    )
+
+    challenges = count_multi_select(survey, "challenges")
+    peak = count_answers(survey, "peak_usage_time")
+    features = count_multi_select(survey, "useful_features")
+    shift = count_answers(
+        survey,
+        "shift_to_daytime",
+        order=["Yes", "Maybe", "No"]
+    )
+
+    left, right = st.columns(2)
+
+    with left:
+        st.plotly_chart(
+            survey_bar_chart(
+                challenges,
+                "Challenges when considering solar"
+            ),
+            width="stretch"
+        )
+
+        st.plotly_chart(
+            survey_bar_chart(
+                shift,
+                "Willing to shift activities to daytime?",
+                sort=False
+            ),
+            width="stretch"
+        )
+
+    with right:
+        st.plotly_chart(
+            survey_bar_chart(
+                features,
+                "Features households want in a solar website"
+            ),
+            width="stretch"
+        )
+
+        st.plotly_chart(
+            survey_bar_chart(
+                peak,
+                "When does your household use the most electricity?"
+            ),
+            width="stretch"
+        )
+
+    top_challenge = challenges.iloc[0]
+    top_feature = features.iloc[0]
+    day_peak = peak.loc[
+        peak["answer"].str.startswith(("Morning", "Afternoon")),
+        "share"
+    ].sum()
+    night_peak = peak.loc[
+        peak["answer"].str.startswith(("Evening", "Night")),
+        "share"
+    ].sum()
+
+    st.markdown(
+        f"""
+        **How the survey shaped the app**
+
+        - **{top_challenge['answer']}** was the most common
+          challenge ({top_challenge['share']:.0%} of respondents),
+          so the app shows installation cost and payback for every
+          system size.
+        - **{top_feature['answer']}** was the most requested feature
+          ({top_feature['share']:.0%}), so results start with an
+          energy breakdown and hourly demand chart.
+        - {night_peak:.0%} of households use the most electricity in
+          the evening or at night and only {day_peak:.0%} in the
+          day, when solar is generated. This is why the app models
+          usage patterns: nighttime users save noticeably less.
+        - {kpi['willing_to_shift']:.0%} would shift some use to the
+          daytime, which the Daytime pattern lets them test.
+        """
+    )
+
+
 # ----------------------------------------
 # WEBSITE HEADER
 # ----------------------------------------
@@ -168,7 +304,8 @@ st.markdown(
         Compare 3 kW, 5 kW and 10 kW solar
         systems using historical household
         electricity and weather data from
-        five Pakistani cities.
+        five Pakistani cities, informed by a survey
+        of 48 households.
     </div>
     """,
     unsafe_allow_html=True
@@ -191,25 +328,39 @@ with st.sidebar:
         )
 
         monthly_consumption = st.number_input(
-            "Monthly electricity consumption (kWh)",
+            "Average monthly electricity consumption (kWh)",
             min_value=1.0,
             max_value=1000000.0,
             value=500.0,
             step=10.0,
             help=(
-                "Enter the monthly electricity "
-                "units from your electricity bill."
+                "Enter your average monthly units "
+                "across the year (the yearly total on "
+                "your bill history divided by 12)."
+            )
+        )
+
+        seasonal = st.checkbox(
+            "Apply seasonal variation",
+            value=True,
+            help=(
+                "Use more electricity in summer and less "
+                "in winter, following the real households "
+                "in your city. Your yearly total stays "
+                "the same."
             )
         )
 
         usage_pattern = st.selectbox(
             "Household usage pattern",
-            [
-                "Daytime",
-                "Nighttime",
-                "Balanced"
-            ],
-            index=2
+            USAGE_PATTERNS,
+            index=0,
+            help=(
+                "Typical: the average of real households "
+                "in your city. Daytime / Nighttime: matched "
+                "to the real households that use the most / "
+                "least electricity between 6 am and 6 pm."
+            )
         )
 
         system_size = st.selectbox(
@@ -228,13 +379,29 @@ with st.sidebar:
             step=1.0
         )
 
+        export_rate = st.number_input(
+            "Export rate for excess solar (Rs./kWh)",
+            min_value=0.0,
+            max_value=10000.0,
+            value=float(DEFAULT_EXPORT_RATE),
+            step=1.0,
+            help=(
+                "The rate your distribution company pays "
+                "for solar units sent to the grid. Leave at "
+                "0 if you have no export meter, in which "
+                "case excess solar is wasted."
+            )
+        )
+
         submitted = st.form_submit_button(
             "Calculate Solar Estimates",
-            use_container_width=True
+            width="stretch"
         )
 
     st.caption(
-        "1 electricity unit = 1 kWh"
+        "1 electricity unit = 1 kWh  \n"
+        f"Distribution company for {city}: "
+        f"{PROVIDERS[city]}"
     )
 
     st.info(
@@ -279,14 +446,18 @@ if submitted:
                 monthly_consumption=monthly_consumption,
                 usage_pattern=usage_pattern,
                 electricity_rate=electricity_rate,
-                system_size=system_size
+                system_size=system_size,
+                export_rate=export_rate,
+                seasonal=seasonal
             )
 
             comparison = compare_system_sizes(
                 city=city,
                 monthly_consumption=monthly_consumption,
                 usage_pattern=usage_pattern,
-                electricity_rate=electricity_rate
+                electricity_rate=electricity_rate,
+                export_rate=export_rate,
+                seasonal=seasonal
             )
 
         st.session_state["solar_results"] = {
@@ -296,7 +467,9 @@ if submitted:
             "monthly_consumption": monthly_consumption,
             "usage_pattern": usage_pattern,
             "system_size": system_size,
-            "electricity_rate": electricity_rate
+            "electricity_rate": electricity_rate,
+            "export_rate": export_rate,
+            "seasonal": seasonal
         }
 
     except Exception as error:
@@ -351,6 +524,10 @@ if "solar_results" not in st.session_state:
         "'Calculate Solar Estimates' to begin."
     )
 
+    st.divider()
+
+    render_survey()
+
 
 # ----------------------------------------
 # RESULTS DASHBOARD
@@ -376,17 +553,27 @@ if "solar_results" in st.session_state:
         f"{saved['monthly_consumption']:,.0f} kWh/month | "
         f"{saved['usage_pattern']} usage | "
         f"{saved['system_size']} kW system | "
-        f"Rs. {saved['electricity_rate']:,.2f}/kWh"
+        f"Rs. {saved['electricity_rate']:,.2f}/kWh | "
+        f"Export Rs. {saved['export_rate']:,.2f}/kWh | "
+        + (
+            "Seasonal variation on"
+            if saved["seasonal"]
+            else "Constant monthly use"
+        )
     )
 
-    tab1, tab2, tab3, tab4 = st.tabs(
+    tab1, tab2, tab3, tab4, tab5 = st.tabs(
         [
             "Energy Results",
             "Financial Results",
             "System Comparison",
-            "Detailed Data"
+            "Detailed Data",
+            "Survey Findings"
         ]
     )
+
+    with tab5:
+        render_survey()
 
 
     # ------------------------------------
@@ -450,29 +637,30 @@ if "solar_results" in st.session_state:
         )
 
         st.caption(
-            "Excess solar energy is not "
-            "stored or sold in this model."
+            "Excess solar energy is not stored. "
+            "It earns income only if you entered "
+            "an export rate."
         )
 
         st.plotly_chart(
             monthly_energy_chart(
                 result["monthly_data"]
             ),
-            use_container_width=True
+            width="stretch"
         )
 
         st.plotly_chart(
             hourly_energy_chart(
                 result["hourly_data"]
             ),
-            use_container_width=True
+            width="stretch"
         )
 
         st.plotly_chart(
             electricity_source_chart(
                 energy
             ),
-            use_container_width=True
+            width="stretch"
         )
 
 
@@ -537,22 +725,30 @@ if "solar_results" in st.session_state:
             payback_text
         )
 
-        st.metric(
+        f7, f8 = st.columns(2)
+
+        f7.metric(
             "Estimated Electricity Cost Reduction",
             f"{finances['savings_percentage']:.2f}%"
+        )
+
+        f8.metric(
+            "Monthly Export Income",
+            money(finances["export_income"])
         )
 
         st.plotly_chart(
             electricity_cost_chart(
                 finances
             ),
-            use_container_width=True
+            width="stretch"
         )
 
         st.caption(
             "Financial estimates exclude taxes, "
-            "fixed charges, battery costs "
-            "and electricity export income."
+            "fixed charges, slab tariffs and "
+            "battery costs. 'Cost with solar' is the "
+            "net bill after any export income."
         )
 
 
@@ -583,7 +779,11 @@ if "solar_results" in st.session_state:
             st.caption(
                 "This comparison uses the "
                 "shortest estimated payback period "
-                "as its recommendation criterion."
+                "as its recommendation criterion. "
+                "With no export rate, excess solar is "
+                "worth nothing, which favours smaller "
+                "systems. Larger systems save more per "
+                "month but take longer to pay back."
             )
 
         else:
@@ -613,6 +813,8 @@ if "solar_results" in st.session_state:
                         "Monthly generation (kWh)",
                     "monthly_grid_imports_kwh":
                         "Monthly grid usage (kWh)",
+                    "monthly_excess_kwh":
+                        "Monthly excess solar (kWh)",
                     "monthly_savings":
                         "Monthly savings (Rs.)",
                     "annual_savings":
@@ -627,7 +829,7 @@ if "solar_results" in st.session_state:
 
         st.dataframe(
             display_comparison,
-            use_container_width=True,
+            width="stretch",
             hide_index=True
         )
 
@@ -635,14 +837,14 @@ if "solar_results" in st.session_state:
             system_savings_chart(
                 comparison
             ),
-            use_container_width=True
+            width="stretch"
         )
 
         st.plotly_chart(
             system_payback_chart(
                 comparison
             ),
-            use_container_width=True
+            width="stretch"
         )
 
         st.download_button(
@@ -696,7 +898,7 @@ if "solar_results" in st.session_state:
 
         st.dataframe(
             monthly_data.round(2),
-            use_container_width=True,
+            width="stretch",
             hide_index=True
         )
 
@@ -721,24 +923,37 @@ with st.expander(
     expanded=False
 ):
 
+    targets = pattern_targets()
+
     st.write(
-        """
-        The Household Solar Advisor uses
-        representative consumption profiles
-        developed from historical data covering
-        50 selected households across five cities.
+        f"""
+        The Household Solar Advisor uses real smart-meter data
+        from the REWD-P dataset (10 households in each of five
+        cities). Only households with at least 90% of hourly
+        readings in every month of the reference period
+        ({targets['households']} of 50) are used to build the
+        consumption profiles.
 
-        Historical hourly solar radiation
-        observations are used to estimate solar
-        generation for each selected system.
+        **Hourly profile.** Each household's average use in each
+        hour of the day is normalised, and the city profile is
+        the equal-weighted average. For the Daytime and Nighttime
+        patterns, daytime (6 am to 6 pm) and nighttime hours are
+        rescaled so the daytime share matches the real
+        households that use the most or least electricity during
+        the day: {targets['Daytime']:.1%} and
+        {targets['Nighttime']:.1%} of daily use.
 
-        Electricity demand is compared with
-        solar generation for every simulated hour.
+        **Seasonal variation.** Each month's share of annual
+        consumption is measured from the same households, so
+        summer months (air conditioning) carry more of the
+        yearly total. The user's figure is treated as the
+        average month, so the yearly total is unchanged.
 
-        The resulting direct solar consumption,
-        grid electricity usage and excess generation
-        are aggregated into monthly and annual
-        estimates.
+        **Solar generation.** Historical hourly solar radiation
+        for {REFERENCE_START} to {REFERENCE_END} (exclusive)
+        is converted into generation for the selected system.
+        Demand and generation are compared for every hour, then
+        aggregated into monthly and annual results.
         """
     )
 
@@ -750,6 +965,11 @@ with st.expander(
 
     st.latex(
         r"E_{direct}=\min(E_{demand},E_{solar})"
+    )
+
+    st.latex(
+        r"Savings=(E_{demand}-E_{grid})\times r_{import}"
+        r"+E_{excess}\times r_{export}"
     )
 
 
@@ -772,7 +992,13 @@ with st.expander(
     st.dataframe(
         cost_table,
         hide_index=True,
-        use_container_width=True
+        width="stretch"
+    )
+
+    st.caption(
+        "Planning figures checked against published 2026 "
+        "market ranges for Pakistan. Real quotes vary by "
+        "installer, panel and inverter brand, and city."
     )
 
 
@@ -783,18 +1009,25 @@ with st.expander(
 
     st.markdown(
         """
-        - Historical weather period:
-          November 2023 to October 2024.
+        - Historical weather period: November 2023 to October 2024.
+          This is a single year, so an unusually cloudy or smoggy
+          season can affect results. Estimated yields (about 1,450 to
+          1,600 kWh per kW per year) sit at the cautious end of
+          published ranges for Pakistan.
+        - Household data is from 2023–24. Usage habits may have
+          changed since then as rooftop solar spread rapidly.
+          Electricity rates and installation costs are user inputs
+          based on 2026 sources, so they are kept current.
         - Solar system performance factor: 80%.
-        - Monthly electricity consumption is
-          assumed constant throughout the year.
-        - Usage patterns are representative estimates.
-        - Installation costs are assumed values.
-        - Electricity pricing uses a simplified
-          flat rate.
-        - Battery storage is not included.
-        - Excess electricity does not generate income.
-        - Fixed charges and taxes are excluded.
+        - Seasonal and hourly consumption shapes come from a small
+          sample of real households (3 to 8 per city) and may not
+          match every home.
+        - Electricity pricing uses a simplified flat rate; real bills
+          use slab tariffs, fixed charges and taxes, which are excluded.
+        - Export income uses one flat rate; real net-metering or
+          net-billing terms differ and change over time.
+        - Battery storage and panel degradation are not included.
+        - Installation costs are assumed planning values.
         - Actual solar performance and costs may vary.
         """
     )
@@ -807,18 +1040,58 @@ with st.expander(
 
 
 with st.expander(
-    "Dataset Sources",
+    "Ethics, Privacy and Responsible Use",
     expanded=False
 ):
 
     st.markdown(
         """
-        - [LUMS REWD-P Dataset]
-          (https://lei.lums.edu.pk/datasets/residential-energy-and-weather-data-pakistan.html)
+        **Privacy.** The app does not ask for names, addresses,
+        account numbers or bill images. Inputs stay in your browser
+        session and are not stored or sent anywhere; they are cleared
+        when the page is closed.
 
-        - [Kaggle REWD-P Dataset]
-          (https://www.kaggle.com/datasets/vohraak/residential-energy-and-weather-data-pakistan)
-        """.replace("]\n          (", "](")
+        **Dataset privacy.** REWD-P households are identified only by
+        city and a house number. No personal details are used, and
+        individual households are never shown; results use averages
+        across several homes.
+
+        **Survey consent.** Our survey asked every respondent for
+        voluntary consent for academic use before any question.
+        Only consenting responses are analysed, results are shown as
+        totals, and timestamps are removed from the data in the app.
+
+        **Copyright and credit.** Household and weather data belong to
+        the LUMS Energy Institute and are credited below. Code, charts
+        and text are our own work; open-source libraries (Streamlit,
+        pandas, Plotly) are used under their licences.
+
+        **Information accuracy.** Every figure is an estimate built on
+        stated assumptions. Results are shown with their assumptions,
+        and the app recommends getting professional quotes before any
+        purchase.
+
+        **Responsible use.** The tool should support, not replace, advice
+        from qualified installers. It must not be used to pressure
+        households into a purchase or to present estimates as
+        guaranteed savings.
+        """
+    )
+
+
+with st.expander(
+    "Dataset Sources",
+    expanded=False
+):
+
+    st.markdown(
+        "- [LUMS Energy Institute: Residential Energy and Weather "
+        "Data – Pakistan (REWD-P)]"
+        "(https://lei.lums.edu.pk/datasets/residential-energy-and-weather-data-pakistan.html)\n"
+        "- [REWD-P on Kaggle]"
+        "(https://www.kaggle.com/datasets/vohraak/residential-energy-and-weather-data-pakistan)\n"
+        "- Household solar survey: Google Forms, December 2026, "
+        "48 valid responses"
     )
 
 
@@ -826,4 +1099,3 @@ st.caption(
     "Household Solar Advisor | "
     "Applications of ICT Project"
 )
-

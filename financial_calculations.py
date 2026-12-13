@@ -1,4 +1,6 @@
 
+from math import isfinite
+
 from config import INSTALLATION_COSTS
 
 
@@ -6,10 +8,12 @@ def calculate_finances(
     consumption,
     grid_imports,
     electricity_rate,
-    system_size
+    system_size,
+    excess_solar=0.0,
+    export_rate=0.0
 ):
     # Validate inputs
-    if consumption < 0 or grid_imports < 0:
+    if consumption < 0 or grid_imports < 0 or excess_solar < 0:
         raise ValueError("Energy values cannot be negative.")
 
     if grid_imports > consumption:
@@ -18,12 +22,21 @@ def calculate_finances(
     if electricity_rate <= 0:
         raise ValueError("Electricity rate must be positive.")
 
+    if not isfinite(export_rate) or export_rate < 0:
+        raise ValueError("Export rate cannot be negative.")
+
     if system_size not in INSTALLATION_COSTS:
         raise ValueError("Unsupported solar system size.")
 
-    # Monthly electricity costs
+    # Income from excess solar sent to the grid
+    export_income = excess_solar * export_rate
+
+    # Monthly electricity costs (with solar = net bill)
     cost_without_solar = consumption * electricity_rate
-    cost_with_solar = grid_imports * electricity_rate
+    cost_with_solar = (
+        grid_imports * electricity_rate
+        - export_income
+    )
 
     # Estimated savings
     monthly_savings = cost_without_solar - cost_with_solar
@@ -49,6 +62,7 @@ def calculate_finances(
     return {
         "cost_without_solar": round(cost_without_solar, 2),
         "cost_with_solar": round(cost_with_solar, 2),
+        "export_income": round(export_income, 2),
         "monthly_savings": round(monthly_savings, 2),
         "annual_savings": round(annual_savings, 2),
         "installation_cost": installation_cost,

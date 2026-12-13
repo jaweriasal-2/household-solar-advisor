@@ -174,6 +174,14 @@ def preprocess_all_data():
                     weather_zip
                 )
 
+                # Save cleaned hourly weather so the app does
+                # not need the raw archive
+                weather.to_csv(
+                    PROCESSED_DIR /
+                    f"{city.lower()}_weather.csv",
+                    index=False
+                )
+
                 city_data = []
 
                 # Find household CSV files
