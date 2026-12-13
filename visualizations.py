@@ -40,7 +40,7 @@ def monthly_energy_chart(monthly_data):
         go.Scatter(
             x=monthly_data["month"],
             y=monthly_data["consumption_kwh"],
-            name="Household demand",
+            name="Electricity you use",
             mode="lines+markers",
             line=dict(color=BLUE, width=3)
         )
@@ -50,7 +50,7 @@ def monthly_energy_chart(monthly_data):
         go.Scatter(
             x=monthly_data["month"],
             y=monthly_data["solar_generation"],
-            name="Solar generation",
+            name="Solar made by panels",
             mode="lines+markers",
             line=dict(color=GREEN, width=3)
         )
@@ -60,16 +60,16 @@ def monthly_energy_chart(monthly_data):
         go.Scatter(
             x=monthly_data["month"],
             y=monthly_data["direct_solar_use"],
-            name="Direct solar use",
+            name="Solar used at home",
             mode="lines+markers",
             line=dict(color=GOLD, width=2)
         )
     )
 
     fig.update_layout(
-        title="Monthly Energy Comparison",
+        title="Electricity through the year",
         xaxis_title="Month",
-        yaxis_title="Energy (kWh)"
+        yaxis_title="Units per month (kWh)"
     )
 
     return style_chart(fig)
@@ -83,7 +83,7 @@ def hourly_energy_chart(hourly_data):
         go.Scatter(
             x=hourly_data["hour"],
             y=hourly_data["consumption_kwh"],
-            name="Household demand",
+            name="Electricity you use",
             mode="lines+markers",
             line=dict(color=BLUE, width=3)
         )
@@ -93,16 +93,16 @@ def hourly_energy_chart(hourly_data):
         go.Scatter(
             x=hourly_data["hour"],
             y=hourly_data["solar_generation"],
-            name="Solar generation",
+            name="Solar made by panels",
             mode="lines+markers",
             line=dict(color=GREEN, width=3)
         )
     )
 
     fig.update_layout(
-        title="Typical Hourly Energy Pattern",
-        xaxis_title="Hour of the day",
-        yaxis_title="Average hourly energy (kWh)"
+        title="A typical day",
+        xaxis_title="Hour of the day (0 = midnight, 12 = noon)",
+        yaxis_title="Units per hour (kWh)"
     )
 
     fig.update_xaxes(
@@ -119,8 +119,8 @@ def electricity_source_chart(energy):
         data=[
             go.Pie(
                 labels=[
-                    "Direct solar consumption",
-                    "Grid electricity"
+                    "Solar used at home",
+                    "Bought from the grid"
                 ],
                 values=[
                     energy["direct_solar_use"],
@@ -135,7 +135,7 @@ def electricity_source_chart(energy):
     )
 
     fig.update_layout(
-        title="Sources of Household Electricity"
+        title="Where your electricity would come from"
     )
 
     return style_chart(fig)
@@ -147,8 +147,8 @@ def electricity_cost_chart(finances):
         data=[
             go.Bar(
                 x=[
-                    "Without solar",
-                    "With solar"
+                    "Bill without solar",
+                    "Bill with solar"
                 ],
                 y=[
                     finances["cost_without_solar"],
@@ -156,12 +156,8 @@ def electricity_cost_chart(finances):
                 ],
                 marker_color=[GREY, GREEN],
                 text=[
-                    round(
-                        finances["cost_without_solar"], 2
-                    ),
-                    round(
-                        finances["cost_with_solar"], 2
-                    )
+                    f"Rs {finances['cost_without_solar']:,.0f}",
+                    f"Rs {finances['cost_with_solar']:,.0f}"
                 ],
                 textposition="auto"
             )
@@ -169,8 +165,8 @@ def electricity_cost_chart(finances):
     )
 
     fig.update_layout(
-        title="Monthly Electricity Cost",
-        yaxis_title="Cost (PKR)"
+        title="Your monthly bill",
+        yaxis_title="Rupees per month"
     )
 
     return style_chart(fig)
@@ -190,10 +186,11 @@ def system_savings_chart(comparison):
         x="System",
         y="monthly_savings",
         color_discrete_sequence=[GREEN],
-        text_auto=".2f",
-        title="Monthly Savings by System Capacity",
+        text_auto=",.0f",
+        title="How much you save each month",
         labels={
-            "monthly_savings": "Monthly savings (PKR)"
+            "monthly_savings": "Rupees saved per month",
+            "System": "System size"
         }
     )
 
@@ -266,12 +263,12 @@ def system_payback_chart(comparison):
         fig = go.Figure()
 
         fig.add_annotation(
-            text="No estimated payback available",
+            text="No system pays for itself at these figures",
             showarrow=False
         )
 
         fig.update_layout(
-            title="Estimated Payback Period"
+            title="Years for the system to pay for itself"
         )
 
         return style_chart(fig)
@@ -281,10 +278,11 @@ def system_payback_chart(comparison):
         x="System",
         y="payback_period",
         color_discrete_sequence=[GOLD],
-        text_auto=".2f",
-        title="Estimated Payback Period",
+        text_auto=".1f",
+        title="Years for the system to pay for itself",
         labels={
-            "payback_period": "Payback (years)"
+            "payback_period": "Years",
+            "System": "System size"
         }
     )
 

@@ -106,12 +106,38 @@ st.markdown(
 # HELPER FUNCTIONS
 # ----------------------------------------
 
+PATTERN_LABELS = {
+    "Typical": "Mixed, or not sure",
+    "Daytime": "Mostly in the daytime",
+    "Nighttime": "Mostly in the evening and at night"
+}
+
+PATTERN_HELP = (
+    "Solar panels only make electricity while the sun is up, "
+    "so savings depend on when your home uses power.  \n"
+    "**Mostly in the daytime:** someone is home in the day, "
+    "or you run the washing machine, water pump or iron "
+    "in the day.  \n"
+    "**Mostly in the evening and at night:** the home is "
+    "empty in the day and busy after sunset.  \n"
+    "**Mixed, or not sure:** the average of real homes in "
+    "your city."
+)
+
+
 def money(value):
-    return f"Rs. {value:,.2f}"
+    # Whole rupees: these are estimates, so paisa add nothing
+    return f"Rs {value:,.0f}"
 
 
-def energy_value(value):
-    return f"{value:,.2f} kWh"
+def units(value):
+    return f"{value:,.0f} units"
+
+
+def years_text(value):
+    if value is None or pd.isna(value):
+        return "Never at this rate"
+    return f"About {value:.1f} years"
 
 
 def check_data_files(city):
@@ -155,6 +181,123 @@ def get_recommendation(comparison):
     index = valid["payback_period"].idxmin()
 
     return valid.loc[index]
+
+
+def plain_summary(saved):
+    """
+    The main answer in everyday words, built from the
+    same numbers as the detailed tabs.
+    """
+
+    result = saved["result"]
+    energy = result["monthly_energy"]
+    finances = result["finances"]
+    size = saved["system_size"]
+
+    made = energy["solar_generation"]
+    used = energy["direct_solar_use"]
+    unused = energy["excess_solar"]
+    used_share = used / made if made > 0 else 0
+
+    lines = []
+
+    lines.append(
+        f"### A {size} kW solar system could cut your monthly "
+        f"electricity bill from about "
+        f"**{money(finances['cost_without_solar'])}** to about "
+        f"**{money(max(finances['cost_with_solar'], 0))}**."
+    )
+
+    if finances["payback_period"] is not None:
+        lines.append(
+            f"That saves about **{money(finances['monthly_savings'])} "
+            f"a month** ({money(finances['annual_savings'])} a year). "
+            f"The system costs about "
+            f"{money(finances['installation_cost'])}, so it would "
+            f"**pay for itself in about "
+            f"{finances['payback_period']:.1f} years**."
+        )
+    else:
+        lines.append(
+            "At these figures the system would not save enough "
+            "to pay for itself."
+        )
+
+    if saved["export_rate"] > 0:
+        unused_text = (
+            f"sent to the grid, earning about "
+            f"{money(finances['export_income'])} a month."
+        )
+    else:
+        unused_text = (
+            "**wasted**, because the panels make it when your "
+            "home does not need it and you have no net meter "
+            "to sell it."
+        )
+
+    lines.append(
+        f"**Why:** the panels would make about {units(made)} a "
+        f"month. Your home would use {units(used)} of them "
+        f"({used_share:.0%}) as they are made. The other "
+        f"{units(unused)} would be {unused_text}"
+    )
+
+    if used_share < 0.6:
+        lines.append(
+            "**Tip:** most solar power is made between about "
+            "10 am and 3 pm. Running the washing machine, water "
+            "pump or iron at midday lets you use more of it and "
+            "save more."
+        )
+
+    return "\n\n".join(lines)
+
+
+def comparison_summary(comparison):
+
+    fastest = get_recommendation(comparison)
+    biggest = comparison.loc[
+        comparison["monthly_savings"].idxmax()
+    ]
+
+    parts = []
+
+    if fastest is not None:
+        parts.append(
+            f"**Quickest to pay for itself:** "
+            f"{int(fastest['system_size_kw'])} kW "
+            f"(about {fastest['payback_period']:.1f} years)"
+        )
+
+    parts.append(
+        f"**Biggest monthly saving:** "
+        f"{int(biggest['system_size_kw'])} kW "
+        f"(about {money(biggest['monthly_savings'])} a month)"
+    )
+
+    return parts
+
+
+GLOSSARY = """
+- **Unit (kWh):** how electricity is measured on your bill. One unit is
+  one kilowatt-hour (kWh), about what a ceiling fan uses in 13 hours.
+- **kW (system size):** how big a solar system is. A 5 kW system makes
+  more electricity than a 3 kW one, and costs more.
+- **Solar made:** the electricity your panels would produce.
+- **Solar used at home:** the part of that electricity your home uses
+  as it is made. Only this part lowers your bill when you have no net meter.
+- **The grid:** electricity bought from your distribution company
+  (for example IESCO or LESCO), as you do today.
+- **Unused solar (excess):** solar electricity made when your home does
+  not need it, for example at noon when nobody is home.
+- **Net metering / export rate:** an arrangement where the electricity
+  company pays you for unused solar sent back to the grid. Without it,
+  unused solar is wasted.
+- **Pays for itself in (payback period):** how many years of savings it
+  takes to earn back what the system cost.
+- **Seasonal change:** homes in Pakistan use more electricity in summer
+  (fans, air conditioners), and panels make different amounts each month.
+"""
 
 
 def render_survey():
@@ -289,9 +432,9 @@ st.markdown(
     </div>
 
     <div class="subtitle">
-        Explore solar energy generation,
-        electricity savings and financial
-        payback for your household.
+        Find out how much solar panels could save your
+        household, and how long they take to pay for
+        themselves.
     </div>
     """,
     unsafe_allow_html=True
@@ -300,12 +443,12 @@ st.markdown(
 st.markdown(
     """
     <div class="hero-box">
-        <h3>Make informed solar energy decisions</h3>
-        Compare 3 kW, 5 kW and 10 kW solar
-        systems using historical household
-        electricity and weather data from
-        five Pakistani cities, informed by a survey
-        of 48 households.
+        <h3>Is solar worth it for your home?</h3>
+        Answer a few questions about your electricity bill.
+        We compare 3 kW, 5 kW and 10 kW systems using a full
+        year of real sunshine and household electricity data
+        from five Pakistani cities. No technical knowledge
+        needed.
     </div>
     """,
     unsafe_allow_html=True
@@ -318,96 +461,117 @@ st.markdown(
 
 with st.sidebar:
 
-    st.header("Household Information")
+    st.header("About your home")
 
     with st.form("solar_inputs"):
 
         city = st.selectbox(
-            "Select your city",
+            "Which city do you live in?",
             CITIES
         )
 
         monthly_consumption = st.number_input(
-            "Average monthly electricity consumption (kWh)",
+            "Electricity units used in a month",
             min_value=1.0,
             max_value=1000000.0,
             value=500.0,
             step=10.0,
             help=(
-                "Enter your average monthly units "
-                "across the year (the yearly total on "
-                "your bill history divided by 12)."
+                "Look for 'Units consumed' on your electricity "
+                "bill. Use an average month: if your units are "
+                "much higher in summer, add a summer and a winter "
+                "bill and divide by 2."
             )
         )
 
         seasonal = st.checkbox(
-            "Apply seasonal variation",
+            "I use more electricity in summer",
             value=True,
             help=(
-                "Use more electricity in summer and less "
-                "in winter, following the real households "
-                "in your city. Your yearly total stays "
-                "the same."
+                "Recommended. Most homes use more in summer "
+                "(fans, air conditioners). The app then spreads "
+                "your yearly use the way real homes in your city "
+                "do. Untick to use the same amount every month."
             )
         )
 
         usage_pattern = st.selectbox(
-            "Household usage pattern",
+            "When does your home use the most electricity?",
             USAGE_PATTERNS,
             index=0,
-            help=(
-                "Typical: the average of real households "
-                "in your city. Daytime / Nighttime: matched "
-                "to the real households that use the most / "
-                "least electricity between 6 am and 6 pm."
-            )
+            format_func=lambda value: PATTERN_LABELS[value],
+            help=PATTERN_HELP
         )
 
         system_size = st.selectbox(
-            "Solar system capacity (kW)",
+            "Solar system size",
             SOLAR_SYSTEM_SIZES,
-            index=1
+            index=1,
+            format_func=lambda value: f"{value} kW",
+            help=(
+                "Installers describe systems by size in kW. "
+                "Bigger systems make more electricity but cost "
+                "more. Not sure? Keep 5 kW: the results also "
+                "compare all three sizes."
+            )
         )
 
         electricity_rate = st.number_input(
-            "Electricity rate (Rs./kWh)",
+            "Price you pay per unit (Rs)",
             min_value=0.01,
             max_value=10000.0,
             value=float(
                 DEFAULT_ELECTRICITY_RATE
             ),
-            step=1.0
+            step=1.0,
+            help=(
+                "Not sure? Leave Rs 40, or enter your bill "
+                "amount below and we will work it out."
+            )
+        )
+
+        bill_amount = st.number_input(
+            "Or: your total monthly bill (Rs, optional)",
+            min_value=0.0,
+            max_value=100000000.0,
+            value=0.0,
+            step=500.0,
+            help=(
+                "If you enter your bill, the price per unit is "
+                "worked out as bill ÷ units, and replaces the "
+                "price above. Bills include taxes and fixed "
+                "charges, so this can slightly overstate savings."
+            )
         )
 
         export_rate = st.number_input(
-            "Export rate for excess solar (Rs./kWh)",
+            "Net metering: price paid for extra solar (Rs per unit)",
             min_value=0.0,
             max_value=10000.0,
             value=float(DEFAULT_EXPORT_RATE),
             step=1.0,
             help=(
-                "The rate your distribution company pays "
-                "for solar units sent to the grid. Leave at "
-                "0 if you have no export meter, in which "
-                "case excess solar is wasted."
+                "Leave at 0 if you do not have a net meter "
+                "(most homes). With a net meter, the electricity "
+                "company pays you for solar you do not use; enter "
+                "the rate it pays."
             )
         )
 
         submitted = st.form_submit_button(
-            "Calculate Solar Estimates",
+            "Show my solar estimate",
             width="stretch"
         )
 
     st.caption(
-        "1 electricity unit = 1 kWh  \n"
-        f"Distribution company for {city}: "
+        "1 unit = 1 kWh  \n"
+        f"Electricity company in {city}: "
         f"{PROVIDERS[city]}"
     )
 
     st.info(
-        "The installation costs and "
-        "electricity rate are simplified "
-        "estimates for educational purposes."
+        "These are estimates for guidance, not a quote. "
+        "Prices and installation costs vary."
     )
 
 
@@ -420,6 +584,12 @@ if submitted:
     st.session_state.pop(
         "solar_results", None
     )
+
+    # Work out the price per unit from the bill, if given
+    rate_from_bill = bill_amount > 0
+
+    if rate_from_bill:
+        electricity_rate = bill_amount / monthly_consumption
 
     missing = check_data_files(city)
 
@@ -438,7 +608,7 @@ if submitted:
     try:
 
         with st.spinner(
-            "Calculating historical solar estimates..."
+            "Working out your estimate..."
         ):
 
             result = simulate_household(
@@ -468,6 +638,7 @@ if submitted:
             "usage_pattern": usage_pattern,
             "system_size": system_size,
             "electricity_rate": electricity_rate,
+            "rate_from_bill": rate_from_bill,
             "export_rate": export_rate,
             "seasonal": seasonal
         }
@@ -475,8 +646,8 @@ if submitted:
     except Exception as error:
 
         st.error(
-            "The simulation could not be "
-            f"completed: {error}"
+            "Sorry, the estimate could not be "
+            f"worked out: {error}"
         )
 
         st.stop()
@@ -489,39 +660,36 @@ if submitted:
 if "solar_results" not in st.session_state:
 
     st.subheader(
-        "How does the Solar Advisor work?"
+        "How it works"
     )
 
     a, b, c = st.columns(3)
 
     with a:
-        st.markdown("### 1. Enter Information")
+        st.markdown("### 1. Tell us about your home")
         st.write(
-            "Select your city, monthly "
-            "electricity consumption and "
-            "usage pattern."
+            "Your city, the units on your electricity "
+            "bill, and when you use the most power."
         )
 
     with b:
-        st.markdown("### 2. Simulate Solar")
+        st.markdown("### 2. We simulate a year of sunshine")
         st.write(
-            "The system estimates solar "
-            "generation using historical "
-            "weather data."
+            "Using real hourly sunshine records for your "
+            "city and real household usage patterns."
         )
 
     with c:
-        st.markdown("### 3. Compare Results")
+        st.markdown("### 3. See your savings")
         st.write(
-            "Explore electricity savings, "
-            "installation costs and estimated "
-            "financial payback."
+            "Your new bill, monthly savings, and how many "
+            "years the system takes to pay for itself."
         )
 
     st.info(
-        "Enter your household information "
-        "in the sidebar and click "
-        "'Calculate Solar Estimates' to begin."
+        "Fill in the form on the left and press "
+        "**Show my solar estimate**. On a phone, tap the "
+        "**>** arrow at the top left to open the form."
     )
 
     st.divider()
@@ -544,31 +712,76 @@ if "solar_results" in st.session_state:
     annual = result["annual_energy"]
     finances = result["finances"]
 
-    st.success(
-        "Solar simulation completed successfully."
+    rate_note = (
+        "worked out from your bill"
+        if saved.get("rate_from_bill")
+        else "per unit"
     )
 
     st.caption(
-        f"Results for {saved['city']} | "
-        f"{saved['monthly_consumption']:,.0f} kWh/month | "
-        f"{saved['usage_pattern']} usage | "
-        f"{saved['system_size']} kW system | "
-        f"Rs. {saved['electricity_rate']:,.2f}/kWh | "
-        f"Export Rs. {saved['export_rate']:,.2f}/kWh | "
+        f"Your answers: {saved['city']} · "
+        f"{saved['monthly_consumption']:,.0f} units a month · "
+        f"{PATTERN_LABELS[saved['usage_pattern']].lower()} · "
+        f"{saved['system_size']} kW system · "
+        f"Rs {saved['electricity_rate']:,.1f} {rate_note}"
         + (
-            "Seasonal variation on"
+            f" · net metering Rs {saved['export_rate']:,.1f} per unit"
+            if saved["export_rate"] > 0
+            else " · no net metering"
+        )
+        + (
+            " · more use in summer"
             if saved["seasonal"]
-            else "Constant monthly use"
+            else " · same use every month"
         )
     )
 
+    # ------------------------------------
+    # THE ANSWER IN PLAIN WORDS
+    # ------------------------------------
+
+    with st.container(border=True):
+
+        st.markdown(plain_summary(saved))
+
+        s1, s2, s3 = st.columns(3)
+
+        s1.metric(
+            "You save each month",
+            money(finances["monthly_savings"])
+        )
+
+        s2.metric(
+            "Pays for itself in",
+            years_text(finances["payback_period"])
+        )
+
+        s3.metric(
+            "Your bill goes down by",
+            f"{finances['savings_percentage']:.0f}%"
+        )
+
+        st.markdown(
+            "  \n".join(comparison_summary(comparison))
+            + "  \nSee **Compare sizes** below for the details."
+        )
+
+    st.caption(
+        "Estimates based on past weather and typical homes. "
+        "Get quotes from two or three installers before you "
+        "buy."
+    )
+
+    with st.expander("New to solar? What these words mean"):
+        st.markdown(GLOSSARY)
+
     tab1, tab2, tab3, tab4, tab5 = st.tabs(
         [
-            "Energy Results",
-            "Financial Results",
-            "System Comparison",
-            "Detailed Data",
-            "Survey Findings"
+            "Your electricity",
+            "Your money",
+            "Compare sizes",
+            "Month by month",
+            "Survey findings"
         ]
     )
 
@@ -583,45 +796,45 @@ if "solar_results" in st.session_state:
     with tab1:
 
         st.subheader(
-            "Average Monthly Energy Estimates"
+            "Where your electricity would come from "
+            "(average month)"
         )
 
         c1, c2, c3 = st.columns(3)
 
         c1.metric(
-            "Household Consumption",
-            energy_value(
-                energy["consumption_kwh"]
-            )
+            "Units your home uses",
+            units(energy["consumption_kwh"])
         )
 
         c2.metric(
-            "Solar Generation",
-            energy_value(
-                energy["solar_generation"]
-            )
+            "Solar made by your panels",
+            units(energy["solar_generation"])
         )
 
         c3.metric(
-            "Direct Solar Use",
-            energy_value(
-                energy["direct_solar_use"]
+            "Solar used at home",
+            units(energy["direct_solar_use"]),
+            help=(
+                "Solar electricity your home uses as it is "
+                "made. This is what lowers your bill."
             )
         )
 
         c4, c5, c6 = st.columns(3)
 
         c4.metric(
-            "Grid Electricity",
-            energy_value(
-                energy["grid_imports"]
-            )
+            "Still bought from the grid",
+            units(energy["grid_imports"]),
+            help="Units you would still buy from your electricity company."
         )
 
         c5.metric(
-            "Excess Solar Energy",
-            energy_value(
-                energy["excess_solar"]
+            "Unused solar",
+            units(energy["excess_solar"]),
+            help=(
+                "Solar made when your home does not need it. "
+                "Wasted without net metering."
             )
         )
 
@@ -632,14 +845,15 @@ if "solar_results" in st.session_state:
         )
 
         c6.metric(
-            "Demand Supplied by Solar",
-            f"{solar_share:.2f}%"
+            "Your use covered by solar",
+            f"{solar_share:.0f}%"
         )
 
-        st.caption(
-            "Excess solar energy is not stored. "
-            "It earns income only if you entered "
-            "an export rate."
+        st.markdown(
+            "**Through the year.** Panels make more in some "
+            "months than others, and homes use more in summer. "
+            "The gap between the lines is what you still buy "
+            "from the grid or what goes unused."
         )
 
         st.plotly_chart(
@@ -647,6 +861,14 @@ if "solar_results" in st.session_state:
                 result["monthly_data"]
             ),
             width="stretch"
+        )
+
+        st.markdown(
+            "**Through a typical day.** The green curve is when "
+            "your panels make electricity, the blue line is when "
+            "your home uses it. Where green is above blue, solar "
+            "is left over; where blue is above green, you buy "
+            "from the grid."
         )
 
         st.plotly_chart(
@@ -670,71 +892,61 @@ if "solar_results" in st.session_state:
 
     with tab2:
 
-        st.subheader("Financial Estimates")
+        st.subheader("Your bill and savings (average month)")
 
         f1, f2, f3 = st.columns(3)
 
         f1.metric(
-            "Monthly Cost Without Solar",
-            money(
-                finances["cost_without_solar"]
-            )
+            "Bill without solar",
+            money(finances["cost_without_solar"])
         )
 
         f2.metric(
-            "Monthly Cost With Solar",
-            money(
-                finances["cost_with_solar"]
+            "Bill with solar",
+            money(finances["cost_with_solar"]),
+            help=(
+                "Can be below zero if net metering income is "
+                "more than what you buy."
             )
         )
 
         f3.metric(
-            "Average Monthly Savings",
-            money(
-                finances["monthly_savings"]
-            )
+            "You save each month",
+            money(finances["monthly_savings"])
         )
 
         f4, f5, f6 = st.columns(3)
 
         f4.metric(
-            "Estimated Annual Savings",
-            money(
-                finances["annual_savings"]
-            )
+            "You save each year",
+            money(finances["annual_savings"])
         )
 
         f5.metric(
-            "Installation Cost",
-            money(
-                finances["installation_cost"]
-            )
-        )
-
-        payback = finances["payback_period"]
-
-        payback_text = (
-            f"{payback:.2f} years"
-            if payback is not None
-            and pd.notna(payback)
-            else "Not available"
+            "System cost (estimate)",
+            money(finances["installation_cost"])
         )
 
         f6.metric(
-            "Estimated Payback",
-            payback_text
+            "Pays for itself in",
+            years_text(finances["payback_period"]),
+            help=(
+                "System cost ÷ yearly savings. After this, "
+                "the savings are yours to keep."
+            )
         )
 
         f7, f8 = st.columns(2)
 
         f7.metric(
-            "Estimated Electricity Cost Reduction",
-            f"{finances['savings_percentage']:.2f}%"
+            "Your bill goes down by",
+            f"{finances['savings_percentage']:.0f}%"
         )
 
         f8.metric(
-            "Monthly Export Income",
-            money(finances["export_income"])
+            "Paid to you for unused solar",
+            money(finances["export_income"]),
+            help="Only with net metering."
         )
 
         st.plotly_chart(
@@ -745,10 +957,8 @@ if "solar_results" in st.session_state:
         )
 
         st.caption(
-            "Financial estimates exclude taxes, "
-            "fixed charges, slab tariffs and "
-            "battery costs. 'Cost with solar' is the "
-            "net bill after any export income."
+            "Not included: taxes, fixed charges, tiered "
+            "(slab) prices and batteries."
         )
 
 
@@ -759,73 +969,46 @@ if "solar_results" in st.session_state:
     with tab3:
 
         st.subheader(
-            "Compare Solar System Capacities"
+            "Which size suits you?"
         )
 
-        recommendation = get_recommendation(
-            comparison
-        )
+        for line in comparison_summary(comparison):
+            st.markdown("- " + line)
 
-        if recommendation is not None:
-
-            st.success(
-                "Shortest estimated payback: "
-                f"{int(recommendation['system_size_kw'])} "
-                "kW system — "
-                f"{recommendation['payback_period']:.2f} "
-                "years."
+        if saved["export_rate"] > 0:
+            st.write(
+                "With net metering, unused solar earns money, "
+                "so bigger systems become better value."
             )
-
-            st.caption(
-                "This comparison uses the "
-                "shortest estimated payback period "
-                "as its recommendation criterion. "
-                "With no export rate, excess solar is "
-                "worth nothing, which favours smaller "
-                "systems. Larger systems save more per "
-                "month but take longer to pay back."
-            )
-
         else:
-
-            st.warning(
-                "No system has an available "
-                "estimated payback period."
+            st.write(
+                "Bigger systems save more each month, but they "
+                "cost more, and without net metering much of "
+                "their extra electricity goes unused. That is "
+                "why they take longer to pay for themselves. "
+                "Choose based on your budget: quick payback, or "
+                "the biggest saving."
             )
 
-        highest_savings = comparison.loc[
-            comparison["monthly_savings"].idxmax()
-        ]
+        comparison_table = pd.DataFrame({
+            "Size": comparison["system_size_kw"].astype(int).astype(str) + " kW",
+            "Solar made": comparison["monthly_generation_kwh"].round(0).astype(int),
+            "Bought from grid": comparison["monthly_grid_imports_kwh"].round(0).astype(int),
+            "Unused solar": comparison["monthly_excess_kwh"].round(0).astype(int),
+            "Save per month (Rs)": comparison["monthly_savings"].round(0).astype(int),
+            "Save per year (Rs)": comparison["annual_savings"].round(0).astype(int),
+            "System cost (Rs)": comparison["installation_cost"].astype(int),
+            "Pays for itself in (years)": pd.to_numeric(
+                comparison["payback_period"], errors="coerce"
+            ).round(1)
+        })
 
-        st.info(
-            "Highest estimated monthly savings: "
-            f"{int(highest_savings['system_size_kw'])} "
-            "kW system — "
-            f"{money(highest_savings['monthly_savings'])}."
-        )
+        # Thousands separators for reading; the download keeps plain numbers
+        display_comparison = comparison_table.copy()
+        for column in display_comparison.columns[1:-1]:
+            display_comparison[column] = display_comparison[column].map("{:,}".format)
 
-        display_comparison = (
-            comparison.rename(
-                columns={
-                    "system_size_kw":
-                        "System (kW)",
-                    "monthly_generation_kwh":
-                        "Monthly generation (kWh)",
-                    "monthly_grid_imports_kwh":
-                        "Monthly grid usage (kWh)",
-                    "monthly_excess_kwh":
-                        "Monthly excess solar (kWh)",
-                    "monthly_savings":
-                        "Monthly savings (Rs.)",
-                    "annual_savings":
-                        "Annual savings (Rs.)",
-                    "installation_cost":
-                        "Installation cost (Rs.)",
-                    "payback_period":
-                        "Payback (years)"
-                }
-            )
-        )
+        st.caption("Energy figures are units (kWh) per month.")
 
         st.dataframe(
             display_comparison,
@@ -848,66 +1031,78 @@ if "solar_results" in st.session_state:
         )
 
         st.download_button(
-            "Download System Comparison",
-            data=comparison.to_csv(
+            "Download this comparison (CSV)",
+            data=comparison_table.to_csv(
                 index=False
             ).encode("utf-8"),
-            file_name="solar_system_comparison.csv",
+            file_name="solar_size_comparison.csv",
             mime="text/csv"
         )
 
 
     # ------------------------------------
-    # DETAILED RESULTS
+    # MONTH BY MONTH
     # ------------------------------------
 
     with tab4:
 
         st.subheader(
-            "Annual Energy Estimates"
+            "Your year in total"
         )
 
         a1, a2, a3 = st.columns(3)
 
         a1.metric(
-            "Annual Consumption",
-            energy_value(
-                annual["consumption_kwh"]
-            )
+            "Units used in a year",
+            units(annual["consumption_kwh"])
         )
 
         a2.metric(
-            "Annual Solar Generation",
-            energy_value(
-                annual["solar_generation"]
-            )
+            "Solar made in a year",
+            units(annual["solar_generation"])
         )
 
         a3.metric(
-            "Annual Grid Electricity",
-            energy_value(
-                annual["grid_imports"]
-            )
+            "Still bought from grid in a year",
+            units(annual["grid_imports"])
         )
 
         st.subheader(
-            "Monthly Simulation Data"
+            "Month by month"
         )
 
         monthly_data = result["monthly_data"]
 
+        monthly_display = pd.DataFrame({
+            "Month": pd.to_datetime(monthly_data["month"]).dt.strftime("%b %Y"),
+            "Units used": monthly_data["consumption_kwh"].round(0).astype(int),
+            "Solar made": monthly_data["solar_generation"].round(0).astype(int),
+            "Solar used at home": monthly_data["direct_solar_use"].round(0).astype(int),
+            "Bought from grid": monthly_data["grid_imports"].round(0).astype(int),
+            "Unused solar": monthly_data["excess_solar"].round(0).astype(int),
+            "Bill without solar (Rs)": monthly_data["cost_without_solar"].round(0).astype(int),
+            "Bill with solar (Rs)": monthly_data["cost_with_solar"].round(0).astype(int),
+            "You save (Rs)": monthly_data["monthly_savings"].round(0).astype(int)
+        })
+
+        monthly_readable = monthly_display.copy()
+        for column in monthly_readable.columns[1:]:
+            monthly_readable[column] = monthly_readable[column].map("{:,}".format)
+
+        st.caption("Energy figures are units (kWh); money is rupees.")
+
         st.dataframe(
-            monthly_data.round(2),
+            monthly_readable,
             width="stretch",
             hide_index=True
         )
 
         st.download_button(
-            "Download Monthly Results",
-            data=monthly_data.to_csv(
+            "Download month by month (CSV)",
+            data=monthly_display.to_csv(
                 index=False
             ).encode("utf-8"),
-            file_name="monthly_solar_results.csv",
+            file_name="solar_month_by_month.csv",
             mime="text/csv"
         )
 

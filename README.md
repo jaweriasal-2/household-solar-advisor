@@ -9,6 +9,8 @@ Built with Python and Streamlit for the *Applications of ICT* semester project (
 - Simulates 3 kW, 5 kW and 10 kW rooftop solar systems hour by hour over a full year (November 2023 to October 2024) for Islamabad, Lahore, Karachi, Multan and Peshawar.
 - Uses real smart-meter data from REWD-P households to model when a home uses electricity across the day (Typical, Daytime or Nighttime pattern) and across the year (seasonal variation).
 - Estimates direct solar use, grid electricity, excess solar, monthly bills, savings and simple payback, with an optional export rate for excess solar.
+- Gives the answer in plain language first (new bill, monthly saving, years to pay for itself, and why), with a glossary, because 21% of surveyed households named lack of technical knowledge as a barrier. Detailed charts and tables follow for those who want them.
+- Users can enter their bill amount instead of the price per unit.
 - Shows results from our Google Forms survey of 48 households, which shaped the app's features.
 
 ## Project structure
