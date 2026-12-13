@@ -45,6 +45,6 @@ def test_rate_worked_out_from_bill():
 
     assert not app.exception
     assert any(
-        "Rs 40.0 worked out from your bill" in caption.value
+        "Rs 40 worked out from your bill" in caption.value
         for caption in app.caption
     )

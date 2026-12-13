@@ -130,6 +130,11 @@ def money(value):
     return f"Rs {value:,.0f}"
 
 
+def short_number(value):
+    # 40 instead of 40.00, but 38.95 stays 38.95
+    return f"{value:,.2f}".rstrip("0").rstrip(".")
+
+
 def units(value):
     return f"{value:,.0f} units"
 
@@ -489,10 +494,10 @@ with st.sidebar:
 
         monthly_consumption = st.number_input(
             "Electricity units used in a month",
-            min_value=1.0,
-            max_value=1000000.0,
-            value=500.0,
-            step=10.0,
+            min_value=1,
+            max_value=1000000,
+            value=500,
+            step=10,
             help=(
                 "Look for 'Units consumed' on your electricity "
                 "bill. Use an average month: if your units are "
@@ -535,12 +540,10 @@ with st.sidebar:
 
         electricity_rate = st.number_input(
             "Price you pay per unit (Rs)",
-            min_value=0.01,
-            max_value=10000.0,
-            value=float(
-                DEFAULT_ELECTRICITY_RATE
-            ),
-            step=1.0,
+            min_value=1,
+            max_value=10000,
+            value=int(DEFAULT_ELECTRICITY_RATE),
+            step=1,
             help=(
                 "Not sure? Leave Rs 40, or enter your bill "
                 "amount below and we will work it out."
@@ -549,10 +552,10 @@ with st.sidebar:
 
         bill_amount = st.number_input(
             "Or: your total monthly bill (Rs, optional)",
-            min_value=0.0,
-            max_value=100000000.0,
-            value=0.0,
-            step=500.0,
+            min_value=0,
+            max_value=100000000,
+            value=0,
+            step=500,
             help=(
                 "If you enter your bill, the price per unit is "
                 "worked out as bill ÷ units, and replaces the "
@@ -563,10 +566,10 @@ with st.sidebar:
 
         export_rate = st.number_input(
             "Net metering: price paid for extra solar (Rs per unit)",
-            min_value=0.0,
-            max_value=10000.0,
-            value=float(DEFAULT_EXPORT_RATE),
-            step=1.0,
+            min_value=0,
+            max_value=10000,
+            value=int(DEFAULT_EXPORT_RATE),
+            step=1,
             help=(
                 "Leave at 0 if you do not have a net meter "
                 "(most homes). With a net meter, the electricity "
@@ -740,9 +743,9 @@ if "solar_results" in st.session_state:
         f"{saved['monthly_consumption']:,.0f} units a month · "
         f"{PATTERN_LABELS[saved['usage_pattern']].lower()} · "
         f"{saved['system_size']} kW system · "
-        f"Rs {saved['electricity_rate']:,.1f} {rate_note}"
+        f"Rs {short_number(saved['electricity_rate'])} {rate_note}"
         + (
-            f" · net metering Rs {saved['export_rate']:,.1f} per unit"
+            f" · net metering Rs {short_number(saved['export_rate'])} per unit"
             if saved["export_rate"] > 0
             else " · no net metering"
         )
