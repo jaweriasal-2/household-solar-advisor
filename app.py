@@ -135,9 +135,17 @@ def units(value):
 
 
 def years_text(value):
+    # Kept short so it fits in the metric boxes
     if value is None or pd.isna(value):
-        return "Never at this rate"
-    return f"About {value:.1f} years"
+        return "Never"
+    return f"{value:.1f} years"
+
+
+def bill_cut_text(percentage):
+    # Over 100% means net metering pays more than the bill
+    if percentage >= 100:
+        return "All of it"
+    return f"{percentage:.0f}%"
 
 
 def check_data_files(city):
@@ -201,12 +209,21 @@ def plain_summary(saved):
 
     lines = []
 
-    lines.append(
-        f"### A {size} kW solar system could cut your monthly "
-        f"electricity bill from about "
-        f"**{money(finances['cost_without_solar'])}** to about "
-        f"**{money(max(finances['cost_with_solar'], 0))}**."
-    )
+    if finances["cost_with_solar"] <= 0:
+        lines.append(
+            f"### A {size} kW solar system could wipe out your "
+            f"monthly electricity bill of about "
+            f"**{money(finances['cost_without_solar'])}**, and the "
+            f"electricity company would pay you about "
+            f"**{money(-finances['cost_with_solar'])}** a month on top."
+        )
+    else:
+        lines.append(
+            f"### A {size} kW solar system could cut your monthly "
+            f"electricity bill from about "
+            f"**{money(finances['cost_without_solar'])}** to about "
+            f"**{money(finances['cost_with_solar'])}**."
+        )
 
     if finances["payback_period"] is not None:
         lines.append(
@@ -758,7 +775,11 @@ if "solar_results" in st.session_state:
 
         s3.metric(
             "Your bill goes down by",
-            f"{finances['savings_percentage']:.0f}%"
+            bill_cut_text(finances["savings_percentage"]),
+            help=(
+                "'All of it' means net metering would pay you "
+                "more than your bill."
+            )
         )
 
         st.markdown(
@@ -905,7 +926,8 @@ if "solar_results" in st.session_state:
             "Bill with solar",
             money(finances["cost_with_solar"]),
             help=(
-                "Can be below zero if net metering income is "
+                "A minus amount means the electricity company "
+                "would pay you, because net metering income is "
                 "more than what you buy."
             )
         )
@@ -940,7 +962,11 @@ if "solar_results" in st.session_state:
 
         f7.metric(
             "Your bill goes down by",
-            f"{finances['savings_percentage']:.0f}%"
+            bill_cut_text(finances["savings_percentage"]),
+            help=(
+                "'All of it' means net metering would pay you "
+                "more than your bill."
+            )
         )
 
         f8.metric(
